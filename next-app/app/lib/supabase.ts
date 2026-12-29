@@ -2,18 +2,28 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
+const supabaseServiceKey = typeof window === 'undefined' ? (process.env.SUPABASE_SERVICE_ROLE_KEY || '') : '';
 
 export const isSupabaseConfigured = Boolean(
-  supabaseUrl && 
-  supabaseAnonKey && 
+  supabaseUrl &&
+  supabaseAnonKey &&
   !supabaseUrl.includes('your-project')
 );
 
-// Real Supabase Client (if keys provided)
-export const supabase: SupabaseClient | null = isSupabaseConfigured
+// Browser-safe anonymous client (never uses service-role key)
+export const supabasePublic: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null;
+
+// Server-only privileged client (fails closed if SUPABASE_SERVICE_ROLE_KEY is missing; never falls back to anon key)
+export const supabaseServer: SupabaseClient | null = (
+  typeof window === 'undefined' && isSupabaseConfigured && Boolean(supabaseServiceKey)
+)
   ? createClient(supabaseUrl, supabaseServiceKey)
   : null;
+
+// Backward-compatible export: server routes get service client ONLY when configured, otherwise anon client
+export const supabase: SupabaseClient | null = supabaseServer;
 
 // In-Memory Vector Store for zero-config standalone development and testing
 interface InMemoryChunk {
