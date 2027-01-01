@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGoogleClientId, mintToken } from '@/app/lib/auth';
+import { buildSessionCookie, getGoogleClientId, mintToken, TERMS_VERSION } from '@/app/lib/auth';
 
 export async function POST(req: NextRequest) {
   const clientId = getGoogleClientId();
@@ -10,6 +10,12 @@ export async function POST(req: NextRequest) {
     );
   }
   const body = await req.json();
+  if (body.consent_accepted !== true) {
+    return NextResponse.json(
+      { detail: 'You must explicitly accept the Terms & Conditions and Privacy Policy before continuing with Google.' },
+      { status: 400 }
+    );
+  }
   const idToken = (body.id_token || '').trim();
   if (!idToken) return NextResponse.json({ detail: 'Missing id_token.' }, { status: 400 });
 
@@ -23,14 +29,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ detail: 'Google email is not verified.' }, { status: 401 });
     }
     const email = String(info.email || '').toLowerCase();
-    return NextResponse.json({
+    const token = mintToken(email, 'researcher', 86_400, 'google');
+    const response = NextResponse.json({
       status: 'AUTHENTICATED',
       email,
       username: info.name || email.split('@')[0],
       role: 'researcher',
       provider: 'google',
-      token: mintToken(email, 'researcher'),
+      terms_version: TERMS_VERSION,
+      consent_accepted_at: new Date().toISOString(),
+      token,
     });
+    response.cookies.set(buildSessionCookie(token));
+    return response;
   } catch {
     return NextResponse.json({ detail: 'Google token verification failed.' }, { status: 401 });
   }
